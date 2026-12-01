@@ -15,7 +15,12 @@ import { isUuid } from "@/lib/data/access";
 import { roleLabel } from "@/lib/labels";
 import * as ui from "@/lib/ui/styles";
 import { ConfirmButton } from "@/components/confirm-button";
-import { addGrant, removeGrant, setUserActive, setUserLanguage } from "../actions";
+import {
+  addGrant,
+  removeGrant,
+  setUserActive,
+  setUserLanguage,
+} from "../actions";
 import { AutoSubmitSelect } from "@/components/auto-submit-select";
 import { LANGUAGES, languageName } from "@/lib/i18n";
 import { ResetPasswordForm, SendLinkForm } from "../forms";
@@ -40,6 +45,7 @@ async function UserDetail({
       .select({
         id: accessGrants.id,
         level: accessGrants.level,
+        projectId: accessGrants.projectId,
         projectName: projects.name,
         projectClientId: accessGrants.projectClientId,
       })
@@ -67,10 +73,27 @@ async function UserDetail({
   );
   const isClientUser = user.role === "cliente";
 
+  // Some da lista o que a pessoa já tem; volta a aparecer quando o acesso é removido.
+  const grantedClients = new Set(
+    grants.map((g) => g.projectClientId).filter((v): v is string => !!v),
+  );
+  const grantedProjects = new Set(
+    grants.filter((g) => !g.projectClientId).map((g) => g.projectId),
+  );
+  const availableProjects = isClientUser
+    ? []
+    : projectList.filter((p) => !grantedProjects.has(p.id));
+  const availableClients = clientList.filter((c) => !grantedClients.has(c.id));
+  const nothingLeft =
+    availableProjects.length === 0 && availableClients.length === 0;
+
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <Link href="/admin/usuarios" className="text-sm text-blue-700 hover:underline">
+        <Link
+          href="/admin/usuarios"
+          className="text-sm text-blue-700 hover:underline"
+        >
           ← Usuários
         </Link>
         <h1 className="mt-1 text-2xl font-semibold">{user.name}</h1>
@@ -129,45 +152,59 @@ async function UserDetail({
               </p>
             )}
 
-            <form
-              action={addGrant}
-              className={`${ui.card} flex flex-wrap items-end gap-3 p-4`}
-            >
-              <input type="hidden" name="userId" value={user.id} />
-              <label className={`${ui.label} min-w-60 flex-1`}>
-                Dar acesso a
-                <select name="scope" required className={ui.input}>
-                  {!isClientUser && (
-                    <optgroup label="Projeto inteiro">
-                      {projectList.map((p) => (
-                        <option key={p.id} value={`p:${p.id}`}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  <optgroup label="Um cliente">
-                    {clientList.map((c) => (
-                      <option key={c.id} value={`pc:${c.id}`}>
-                        {c.projectName} › {c.clientName}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-              </label>
-              {isClientUser ? (
-                <input type="hidden" name="level" value="visualizar" />
-              ) : (
-                <label className={ui.label}>
-                  Nível
-                  <select name="level" defaultValue="editar" className={ui.input}>
-                    <option value="editar">Edição</option>
-                    <option value="visualizar">Visualização</option>
+            {nothingLeft ? (
+              <p className={`${ui.card} p-4 text-sm text-slate-600`}>
+                {clientList.length === 0 && projectList.length === 0
+                  ? "Ainda não há projetos nem clientes cadastrados para dar acesso."
+                  : "Esta pessoa já tem acesso a tudo o que pode ser liberado. Para trocar um acesso, remova-o acima e ele volta para a lista."}
+              </p>
+            ) : (
+              <form
+                action={addGrant}
+                className={`${ui.card} flex flex-wrap items-end gap-3 p-4`}
+              >
+                <input type="hidden" name="userId" value={user.id} />
+                <label className={`${ui.label} min-w-60 flex-1`}>
+                  Dar acesso a
+                  <select name="scope" required className={ui.input}>
+                    {availableProjects.length > 0 && (
+                      <optgroup label="Projeto inteiro">
+                        {availableProjects.map((p) => (
+                          <option key={p.id} value={`p:${p.id}`}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {availableClients.length > 0 && (
+                      <optgroup label="Um cliente">
+                        {availableClients.map((c) => (
+                          <option key={c.id} value={`pc:${c.id}`}>
+                            {c.projectName} › {c.clientName}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
-              )}
-              <button className={ui.button}>Dar acesso</button>
-            </form>
+                {isClientUser ? (
+                  <input type="hidden" name="level" value="visualizar" />
+                ) : (
+                  <label className={ui.label}>
+                    Nível
+                    <select
+                      name="level"
+                      defaultValue="editar"
+                      className={ui.input}
+                    >
+                      <option value="editar">Edição</option>
+                      <option value="visualizar">Visualização</option>
+                    </select>
+                  </label>
+                )}
+                <button className={ui.button}>Dar acesso</button>
+              </form>
+            )}
             {isClientUser && (
               <p className="text-xs text-slate-500">
                 Usuário de cliente só vê o cliente vinculado e nunca edita.
@@ -179,7 +216,11 @@ async function UserDetail({
 
       <section className={`${ui.card} flex flex-col gap-4 p-4`}>
         <h2 className="font-semibold">Conta</h2>
-        <form key={user.language} action={setUserLanguage} className="flex flex-col gap-1">
+        <form
+          key={user.language}
+          action={setUserLanguage}
+          className="flex flex-col gap-1"
+        >
           <input type="hidden" name="userId" value={user.id} />
           <label className={`${ui.label} max-w-xs`}>
             Idioma das telas e dos e-mails
@@ -197,12 +238,16 @@ async function UserDetail({
           </label>
           {isClientUser && (
             <p className="text-xs text-slate-500">
-              Ao dar acesso a um cliente, a pessoa passa a usar o idioma do cadastro
-              desse cliente. A própria pessoa também pode trocar no topo da tela.
+              Ao dar acesso a um cliente, a pessoa passa a usar o idioma do
+              cadastro desse cliente. A própria pessoa também pode trocar no
+              topo da tela.
             </p>
           )}
         </form>
-        <SendLinkForm userId={user.id} hasPassword={Boolean(user.passwordHash)} />
+        <SendLinkForm
+          userId={user.id}
+          hasPassword={Boolean(user.passwordHash)}
+        />
         <ResetPasswordForm userId={user.id} />
         {user.id !== admin.id && (
           <form action={setUserActive}>
